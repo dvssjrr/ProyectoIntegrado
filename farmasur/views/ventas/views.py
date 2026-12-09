@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from farmasur.views.filters import DjangoFilterBackend
 from rest_framework import filters as drf_filters
 
-from farmasur.models import CajaDiaria, POS, ConvenioIsapre, Comprobante
+from farmasur.models import CajaDiaria, POS, ConvenioIsapre, Comprobante, Usuario
 from farmasur.serializers.ventas.serializers import (
     CajaDiariaListSerializer,
     CajaDiariaDetailSerializer,
@@ -121,8 +121,15 @@ class POSViewSet(viewsets.ModelViewSet):
                 rut_cliente=datos.get('rut_cliente', ''),
                 nombre_cliente=datos.get('nombre_cliente', ''),
                 convenio_id=request.data.get('convenio_id'),
-                requiere_receta=datos.get('requiere_receta_retenida', False),
                 requiere_unidosis=datos.get('requiere_unidosis', False),
+                autorizado_por_qf=request.user if request.user.rol == Usuario.Rol.FARMACEUTICO else None,
+                rut_medico=datos.get('rut_medico', ''),
+                nombre_medico=datos.get('nombre_medico', ''),
+                fecha_emision_receta=datos.get('fecha_emision_receta'),
+                numero_serie_carnet_paciente=datos.get('numero_serie_carnet_paciente', ''),
+                numero_serie_carnet_medico=datos.get('numero_serie_carnet_medico', ''),
+                direccion_ip=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
             )
         except (ValueError, ObjectDoesNotExist) as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)

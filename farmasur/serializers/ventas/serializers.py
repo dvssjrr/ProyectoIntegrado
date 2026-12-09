@@ -54,6 +54,11 @@ class POSDetailSerializer(serializers.ModelSerializer):
     """Serializer completo para detalle de venta."""
     operario = serializers.PrimaryKeyRelatedField(read_only=True)
     caja = serializers.PrimaryKeyRelatedField(queryset=CajaDiaria.objects.all())
+    rut_medico = serializers.CharField(max_length=12, required=False, write_only=True)
+    nombre_medico = serializers.CharField(max_length=255, required=False, write_only=True)
+    fecha_emision_receta = serializers.DateField(required=False, write_only=True)
+    numero_serie_carnet_paciente = serializers.CharField(max_length=20, required=False, write_only=True)
+    numero_serie_carnet_medico = serializers.CharField(max_length=20, required=False, write_only=True)
     
     class Meta:
         model = POS
@@ -63,7 +68,9 @@ class POSDetailSerializer(serializers.ModelSerializer):
             'subtotal', 'descuento_total', 'total',
             'convenio_aplicado', 'porcentaje_descuento_convenio',
             'requiere_receta_retenida', 'receta_retenida',
-            'requiere_unidosis', 'items', 'notas', 'comprobante_impreso'
+            'requiere_unidosis', 'items', 'notas', 'comprobante_impreso',
+            'rut_medico', 'nombre_medico', 'fecha_emision_receta',
+            'numero_serie_carnet_paciente', 'numero_serie_carnet_medico',
         ]
         read_only_fields = [
             'fecha_venta', 'subtotal', 'descuento_total', 'total',

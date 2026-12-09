@@ -67,8 +67,7 @@
     </div>
     {% if caja %}
     <span class="badge text-bg-success px-3 py-2">
-        <i class="bi bi-shop"></i> Caja Abierta: {{ caja.caja_id }} ({{ caja.turno }}) · Operario: {{
-        request.user.username }}
+        <i class="bi bi-shop"></i> Caja Abierta: {{ caja.caja_id }} ({{ caja.turno }}) · Operario: {{ request.user.nombre_completo|default:request.user.username }}
     </span>
     {% endif %}
 </div>
@@ -288,17 +287,37 @@
                 </div>
 
                 <div id="seccion-receta" class="border rounded p-3 mb-3 d-none">
-                    <h3 class="h6 fw-bold">Validación de receta obligatoria</h3>
-                    <p class="small text-muted mb-2">La venta de productos con receta requiere una receta vigente y aprobación presencial de un Químico Farmacéutico.</p>
-                    <label class="form-label small" for="receta_folio">Folio de receta aprobada</label>
-                    <input class="form-control mb-2" name="receta_folio" id="receta_folio" maxlength="50">
-                    {% if es_qf %}
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="confirmacion_qf" id="confirmacion_qf">
-                        <label class="form-check-label" for="confirmacion_qf">Confirmo como Químico Farmacéutico esta dispensación.</label>
+                    <h3 class="h6 fw-bold">Datos de la receta</h3>
+                    <p class="small text-muted mb-2">El folio se generará automáticamente. Al confirmar la venta, el sistema registrará y dispensará la receta con autorización del Químico Farmacéutico.</p>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small" for="rut_medico">RUT del médico</label>
+                            <input class="form-control" name="rut_medico" id="rut_medico" maxlength="12" autocomplete="off">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small" for="nombre_medico">Nombre del médico</label>
+                            <input class="form-control" name="nombre_medico" id="nombre_medico" maxlength="255" autocomplete="off">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small" for="fecha_emision_receta">Fecha de emisión de la receta</label>
+                            <input class="form-control" type="date" name="fecha_emision_receta" id="fecha_emision_receta">
+                        </div>
                     </div>
+                    <div id="seccion-receta-retenida" class="row g-2 mt-1 d-none">
+                        <div class="col-12"><small class="fw-semibold">Registro de receta retenida ISP</small></div>
+                        <div class="col-md-6">
+                            <label class="form-label small" for="numero_serie_carnet_paciente">Serie del carnet del paciente</label>
+                            <input class="form-control" name="numero_serie_carnet_paciente" id="numero_serie_carnet_paciente" maxlength="20" autocomplete="off">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small" for="numero_serie_carnet_medico">Serie del carnet del médico</label>
+                            <input class="form-control" name="numero_serie_carnet_medico" id="numero_serie_carnet_medico" maxlength="20" autocomplete="off">
+                        </div>
+                    </div>
+                    {% if es_qf %}
+                    <div class="form-text mt-2">La autorización queda registrada con tu usuario de Químico Farmacéutico.</div>
                     {% else %}
-                    <div class="alert alert-warning py-2 mb-0 small">Debe iniciar sesión un Químico Farmacéutico para confirmar esta venta.</div>
+                    <div class="alert alert-warning py-2 mb-0 mt-2 small">Debe iniciar sesión un Químico Farmacéutico para autorizar esta venta.</div>
                     {% endif %}
                 </div>
 
@@ -505,9 +524,11 @@
         const btnCobrar = document.getElementById('btn-cobrar');
         const inputHidden = document.getElementById('input_items_json');
         const seccionReceta = document.getElementById('seccion-receta');
+        const seccionRecetaRetenida = document.getElementById('seccion-receta-retenida');
         const requiereReceta = carrito.some(
             item => item.condicion === 'RECETA_SIMPLE' || item.condicion === 'RECETA_RETENIDA'
         );
+        const requiereRecetaRetenida = carrito.some(item => item.condicion === 'RECETA_RETENIDA');
 
         if (!tbody) return;
 
@@ -524,8 +545,14 @@
             btnCobrar.disabled = true;
             inputHidden.value = '[]';
             seccionReceta.classList.add('d-none');
+            seccionRecetaRetenida.classList.add('d-none');
             document.getElementById('rut_cliente').required = false;
-            document.getElementById('receta_folio').required = false;
+            document.getElementById('nombre_cliente').required = false;
+            document.getElementById('rut_medico').required = false;
+            document.getElementById('nombre_medico').required = false;
+            document.getElementById('fecha_emision_receta').required = false;
+            document.getElementById('numero_serie_carnet_paciente').required = false;
+            document.getElementById('numero_serie_carnet_medico').required = false;
             recalcularTotales();
             return;
         }
@@ -533,10 +560,14 @@
         btnCobrar.disabled = false;
         inputHidden.value = JSON.stringify(carrito);
         seccionReceta.classList.toggle('d-none', !requiereReceta);
+        seccionRecetaRetenida.classList.toggle('d-none', !requiereRecetaRetenida);
         document.getElementById('rut_cliente').required = requiereReceta;
-        document.getElementById('receta_folio').required = requiereReceta;
-        const confirmacionQf = document.getElementById('confirmacion_qf');
-        if (confirmacionQf) confirmacionQf.required = requiereReceta;
+        document.getElementById('nombre_cliente').required = requiereReceta;
+        document.getElementById('rut_medico').required = requiereReceta;
+        document.getElementById('nombre_medico').required = requiereReceta;
+        document.getElementById('fecha_emision_receta').required = requiereReceta;
+        document.getElementById('numero_serie_carnet_paciente').required = requiereRecetaRetenida;
+        document.getElementById('numero_serie_carnet_medico').required = requiereRecetaRetenida;
 
         let html = '';
         carrito.forEach((item, idx) => {

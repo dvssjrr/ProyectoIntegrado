@@ -38,7 +38,7 @@
             <td class="text-end">
             {% if puede_validar %}
                 {% if r.estado == 'PENDIENTE' %}
-                <form method="post" action="{% url 'receta_accion' r.pk 'aprobar' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-success">Aprobar</button></form>
+                <form method="post" action="{% url 'receta_accion' r.pk 'aprobar' %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success" aria-label="Aprobar receta {{ r.folio }}">Aprobar</button></form>
                 <form method="post" action="{% url 'receta_accion' r.pk 'rechazar' %}" class="d-inline" onsubmit="return rechazo(this)">{% csrf_token %}<input type="hidden" name="razon"><button class="btn btn-sm btn-outline-danger">Rechazar</button></form>
                 {% elif r.estado == 'APROBADA' %}
                 <form method="post" action="{% url 'receta_accion' r.pk 'dispensar' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-rojo">Dispensar</button></form>

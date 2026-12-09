@@ -7,11 +7,13 @@ from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from farmasur.models.inventario.models import Lote, Merma, Producto
 from farmasur.models.recetas.models import Receta
 from farmasur.models.usuarios.models import LogAuditoria, Usuario
 from farmasur.models.ventas.models import CajaDiaria, Cliente, POS
+from farmasur.services.recetas.services import RecetaRetenidaISPService
 from farmasur.services.ventas.services import POSService
 
 RUTS = {
@@ -138,9 +140,25 @@ class WebTests(TestCase):
     def test_flujo_receta_y_caja(self):
         self.entrar(Usuario.Rol.FARMACEUTICO)
         receta = Receta.objects.get(folio='R-0001')
+        auditorias_antes = LogAuditoria.objects.filter(
+            tipo_evento=LogAuditoria.TipoEvento.RECETA
+        ).count()
         self.client.post(reverse('receta_accion', args=[receta.pk, 'aprobar']))
         receta.refresh_from_db()
         self.assertEqual(receta.estado, 'APROBADA')
+        self.assertEqual(
+            LogAuditoria.objects.filter(tipo_evento=LogAuditoria.TipoEvento.RECETA).count(),
+            auditorias_antes + 1,
+        )
+        self.assertEqual(
+            LogAuditoria.objects.filter(tipo_evento=LogAuditoria.TipoEvento.RECETA).latest('id').usuario,
+            self.usuarios[Usuario.Rol.FARMACEUTICO],
+        )
+        self.client.post(reverse('receta_accion', args=[receta.pk, 'aprobar']))
+        self.assertEqual(
+            LogAuditoria.objects.filter(tipo_evento=LogAuditoria.TipoEvento.RECETA).count(),
+            auditorias_antes + 1,
+        )
         resp = self.client.post(reverse('caja'), {'abrir': '1', 'abrir-caja_id': 'CAJA-02',
                                                   'abrir-turno': 'TARDE', 'abrir-monto_inicial': 1000})
         self.assertRedirects(resp, reverse('caja'))
@@ -309,32 +327,113 @@ class WebTests(TestCase):
                 caja=caja, folio='V-TEST-RECETA', operario=self.usuarios[Usuario.Rol.TECNICO],
                 items=[{'sku': producto.sku_codigo_barra, 'cantidad': 1,
                         'precio_unitario': producto.precio_clp}],
-                receta_folio='RECETA-TEST', confirmacion_qf=True,
                 autorizado_por_qf=self.usuarios[Usuario.Rol.TECNICO],
             )
 
-    def test_quimico_confirma_receta_aprobada_y_rut_del_paciente(self):
+    def test_pos_genera_receta_aprobada_y_dispensa_sin_folio_manual(self):
         qf = self.usuarios[Usuario.Rol.FARMACEUTICO]
         producto = Producto.objects.get(sku_codigo_barra='7800000000042')
         caja = CajaDiaria.objects.filter(estado=CajaDiaria.Estado.ABIERTA).first()
-        receta = Receta.objects.create(
-            folio='RECETA-QF-TEST', rut_paciente=qf.rut, nombre_paciente=qf.nombre_completo,
-            rut_medico='11111111-1', nombre_medico='Medico de prueba',
-            fecha_emision=timezone.localdate(), estado=Receta.Estado.APROBADA,
-            medicamentos=[{'sku': producto.sku_codigo_barra, 'cantidad': 1}],
+        venta = POSService.crear_venta(
+            caja=caja, folio='VENTA-POS-RECETA', operario=qf,
+            items=[{'sku': producto.sku_codigo_barra, 'cantidad': 1,
+                    'precio_unitario': producto.precio_clp}],
+            rut_cliente=qf.rut, nombre_cliente=qf.nombre_completo,
+            rut_medico='11111111-1', nombre_medico='Médico de prueba',
+            fecha_emision_receta=timezone.localdate(), autorizado_por_qf=qf,
         )
-        argumentos = {
-            'caja': caja, 'folio': 'VENTA-QF-TEST', 'operario': qf,
-            'items': [{'sku': producto.sku_codigo_barra, 'cantidad': 1,
-                       'precio_unitario': producto.precio_clp}],
-            'rut_cliente': qf.rut, 'nombre_cliente': qf.nombre_completo,
-            'receta_folio': receta.folio, 'autorizado_por_qf': qf, 'confirmacion_qf': True,
-        }
-        with self.assertRaisesMessage(ValueError, 'RUT del cliente'):
-            POSService.crear_venta(**{**argumentos, 'rut_cliente': '99999999-9'})
-        venta = POSService.crear_venta(**argumentos)
-        self.assertEqual(venta.receta, receta)
+        self.assertIsNotNone(venta.receta)
+        self.assertTrue(venta.receta.folio.startswith('R-'))
+        self.assertEqual(venta.receta.estado, Receta.Estado.DISPENSADA)
+        self.assertEqual(venta.receta.rut_paciente, qf.rut)
+        self.assertEqual(venta.receta.rut_medico, '111111111')
         self.assertEqual(venta.autorizado_por_qf, qf)
+
+    def test_pos_registra_receta_retenida_en_libro_isp_con_hash_y_auditoria(self):
+        qf = self.usuarios[Usuario.Rol.FARMACEUTICO]
+        producto = Producto.objects.get(sku_codigo_barra='7800000000042')
+        producto.condicion_venta = Producto.CondicionVenta.RECETA_RETENIDA
+        producto.save(update_fields=['condicion_venta'])
+        caja = CajaDiaria.objects.filter(estado=CajaDiaria.Estado.ABIERTA).first()
+
+        venta = POSService.crear_venta(
+            caja=caja, folio='VENTA-POS-RETENIDA', operario=qf,
+            items=[{'sku': producto.sku_codigo_barra, 'cantidad': 1,
+                    'precio_unitario': producto.precio_clp}],
+            rut_cliente=qf.rut, nombre_cliente=qf.nombre_completo,
+            rut_medico='11111111-1', nombre_medico='Médico de prueba',
+            fecha_emision_receta=timezone.localdate(),
+            numero_serie_carnet_paciente='PAC-123', numero_serie_carnet_medico='MED-456',
+            autorizado_por_qf=qf,
+        )
+        venta.refresh_from_db()
+        registro = venta.receta_retenida
+        self.assertTrue(venta.requiere_receta_retenida)
+        self.assertTrue(registro.folio_isp.startswith('ISP-'))
+        self.assertEqual(registro.numero_serie_carnet_paciente, 'PAC-123')
+        self.assertEqual(registro.numero_serie_carnet_medico, 'MED-456')
+        self.assertTrue(RecetaRetenidaISPService.validar_integridad(registro.pk))
+        self.assertTrue(
+            LogAuditoria.objects.filter(
+                usuario=qf, tipo_evento=LogAuditoria.TipoEvento.RECETA_RETENIDA,
+                datos_adicionales__folio_isp=registro.folio_isp,
+            ).exists()
+        )
+        hash_original = registro.hash_sha256
+        segunda_venta = POSService.crear_venta(
+            caja=caja, folio='VENTA-POS-RETENIDA-2', operario=qf,
+            items=[{'sku': producto.sku_codigo_barra, 'cantidad': 1,
+                    'precio_unitario': producto.precio_clp}],
+            rut_cliente=qf.rut, nombre_cliente=qf.nombre_completo,
+            rut_medico='11111111-1', nombre_medico='Médico de prueba',
+            fecha_emision_receta=timezone.localdate(),
+            numero_serie_carnet_paciente='PAC-123', numero_serie_carnet_medico='MED-456',
+            autorizado_por_qf=qf,
+        )
+        self.assertEqual(segunda_venta.receta_retenida.hash_anterior, hash_original)
+        registro.refresh_from_db()
+        self.assertEqual(registro.hash_sha256, hash_original)
+
+    def test_pos_muestra_operario_y_no_pide_folio_manual(self):
+        self.entrar(Usuario.Rol.FARMACEUTICO)
+        respuesta = self.client.get(reverse('pos'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, f'Operario: {self.usuarios[Usuario.Rol.FARMACEUTICO].nombre_completo}')
+        self.assertNotContains(respuesta, '{{ request.user.username }}')
+        self.assertNotContains(respuesta, 'name="receta_folio"')
+
+    def test_api_pos_acepta_datos_de_receta_y_dispensacion_automatica(self):
+        qf = self.usuarios[Usuario.Rol.FARMACEUTICO]
+        producto = Producto.objects.get(sku_codigo_barra='7800000000042')
+        producto.condicion_venta = Producto.CondicionVenta.RECETA_RETENIDA
+        producto.save(update_fields=['condicion_venta'])
+        caja = CajaDiaria.objects.filter(estado=CajaDiaria.Estado.ABIERTA).first()
+        cliente_api = APIClient()
+        cliente_api.force_authenticate(user=qf)
+
+        respuesta = cliente_api.post(reverse('venta-list'), {
+            'caja': caja.pk,
+            'folio': 'VENTA-API-RECETA',
+            'items': [{
+                'sku': producto.sku_codigo_barra,
+                'nombre': producto.nombre_comercial,
+                'cantidad': 1,
+                'precio_unitario': producto.precio_clp,
+            }],
+            'rut_cliente': qf.rut,
+            'nombre_cliente': qf.nombre_completo,
+            'rut_medico': '11111111-1',
+            'nombre_medico': 'Médico de prueba',
+            'fecha_emision_receta': timezone.localdate().isoformat(),
+            'numero_serie_carnet_paciente': 'API-PAC-123',
+            'numero_serie_carnet_medico': 'API-MED-456',
+        }, format='json')
+
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        venta = POS.objects.get(folio='VENTA-API-RECETA')
+        self.assertEqual(venta.receta.estado, Receta.Estado.DISPENSADA)
+        self.assertTrue(venta.requiere_receta_retenida)
+        self.assertEqual(venta.receta_retenida.numero_serie_carnet_paciente, 'API-PAC-123')
 
     def test_buscar_producto_para_lector_usa_codigo_exacto(self):
         self.entrar(Usuario.Rol.TECNICO)

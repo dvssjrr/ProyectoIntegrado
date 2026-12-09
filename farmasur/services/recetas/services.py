@@ -4,7 +4,7 @@ Lógica de negocio reutilizable y operaciones transaccionales.
 """
 from django.db import transaction
 from django.utils import timezone
-from farmasur.models import Receta, RecetaRetenidaISP, UnidosisAsistencial
+from farmasur.models import LogAuditoria, Receta, RecetaRetenidaISP, UnidosisAsistencial
 import hashlib
 from datetime import timedelta
 
@@ -32,18 +32,28 @@ class RecetaService:
     
     @staticmethod
     @transaction.atomic
-    def aprobar_receta(receta_id, usuario_farmaceutico):
+    def aprobar_receta(receta_id, usuario_farmaceutico, direccion_ip=None, user_agent=''):
         """Aprueba una receta y registra farmacéutico."""
         receta = Receta.objects.get(id=receta_id)
         receta.validar_vigencia_automatica()
         
         if receta.estado == Receta.Estado.VENCIDA:
             raise ValueError("La receta está vencida y no puede ser aprobada.")
+        if receta.estado != Receta.Estado.PENDIENTE:
+            raise ValueError(f"La receta debe estar pendiente. Estado actual: {receta.estado}")
         
         receta.estado = Receta.Estado.APROBADA
         receta.fecha_aprobacion = timezone.now()
         receta.aprobado_por = usuario_farmaceutico
         receta.save()
+        LogAuditoria.registrar(
+            usuario_farmaceutico,
+            LogAuditoria.TipoEvento.RECETA,
+            f'Aprobó la receta {receta.folio}.',
+            {'receta_id': receta.pk, 'folio': receta.folio, 'estado': receta.estado},
+            direccion_ip,
+            user_agent,
+        )
         
         return receta
     
@@ -114,9 +124,13 @@ class RecetaRetenidaISPService:
                                    usuario_dispensador):
         """Registra receta retenida ISP con encadenamiento de hash."""
         receta = Receta.objects.get(id=receta_id)
+        if receta.estado != Receta.Estado.DISPENSADA:
+            raise ValueError('Solo se puede registrar en el Libro ISP una receta ya dispensada.')
+        if RecetaRetenidaISP.objects.filter(receta=receta).exists():
+            raise ValueError('La receta ya tiene un registro en el Libro Digital ISP.')
         
-        # Obtener último hash registrado
-        ultima_retenida = RecetaRetenidaISP.objects.last()
+        # Encadenar el nuevo asiento al último registro insertado, sin modificar los anteriores.
+        ultima_retenida = RecetaRetenidaISP.objects.order_by('-id').first()
         hash_anterior = ultima_retenida.hash_sha256 if ultima_retenida else ''
         
         # Generar hash actual
@@ -125,7 +139,13 @@ class RecetaRetenidaISPService:
             'folio': receta.folio,
             'rut_paciente': receta.rut_paciente,
             'nombre_paciente': receta.nombre_paciente,
+            'rut_medico': receta.rut_medico,
+            'nombre_medico': receta.nombre_medico,
+            'fecha_emision': receta.fecha_emision.isoformat(),
             'medicamentos': receta.medicamentos,
+            'folio_isp': folio_isp,
+            'numero_serie_carnet_paciente': numero_serie_carnet_paciente,
+            'numero_serie_carnet_medico': numero_serie_carnet_medico,
         }
         hash_actual = RecetaRetenidaISPService._generar_hash_sha256(datos_receta)
         

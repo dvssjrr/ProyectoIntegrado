@@ -4,10 +4,13 @@ Lógica de negocio reutilizable y operaciones transaccionales.
 """
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_date
+import uuid
 from farmasur.models import CajaDiaria, POS, ConvenioIsapre, Cliente, Comprobante
 from farmasur.models import Lote, Producto
-from farmasur.models import Receta, Usuario
+from farmasur.models import LogAuditoria, Receta, Usuario
 from farmasur.services.inventario.services import LoteService, StockService
+from farmasur.services.recetas.services import RecetaRetenidaISPService, RecetaService
 from datetime import datetime, timedelta
 
 
@@ -84,9 +87,11 @@ class POSService:
     @transaction.atomic
     def crear_venta(caja, folio, operario, items, tipo_comprobante='BOLETA',
                     rut_cliente='', nombre_cliente='', convenio_id=None,
-                    requiere_receta=False, requiere_unidosis=False,
-                    metodo_pago='EFECTIVO', banco_tarjeta='', receta_folio='',
-                    autorizado_por_qf=None, confirmacion_qf=False):
+                    requiere_unidosis=False,
+                    metodo_pago='EFECTIVO', banco_tarjeta='', autorizado_por_qf=None,
+                    rut_medico='', nombre_medico='', fecha_emision_receta=None,
+                    numero_serie_carnet_paciente='', numero_serie_carnet_medico='',
+                    direccion_ip=None, user_agent=''):
         """Crea una nueva venta POS con actualización de lotes."""
         
         # Validar que caja esté abierta
@@ -104,35 +109,54 @@ class POSService:
             if item.get('sku') in productos
             and productos[item['sku']].condicion_venta != Producto.CondicionVenta.LIBRE
         ]
+        medicamentos_retenidos = [
+            item for item in medicamentos_con_receta
+            if productos[item['sku']].condicion_venta == Producto.CondicionVenta.RECETA_RETENIDA
+        ]
         receta = None
         if medicamentos_con_receta:
-            if not confirmacion_qf or not autorizado_por_qf or autorizado_por_qf.rol != Usuario.Rol.FARMACEUTICO:
+            if not autorizado_por_qf or autorizado_por_qf.rol != Usuario.Rol.FARMACEUTICO:
                 raise ValueError('Un Químico Farmacéutico debe confirmar la venta de medicamentos con receta.')
-            if not receta_folio:
-                raise ValueError('Ingresa el folio de una receta aprobada para vender estos medicamentos.')
-            receta = Receta.objects.filter(
-                folio=receta_folio.strip(), estado=Receta.Estado.APROBADA
-            ).first()
-            if not receta or not receta.esta_vigente:
-                raise ValueError('La receta no existe, no está aprobada o está vencida.')
-            rut_cliente_normalizado = rut_cliente.replace('.', '').replace('-', '').upper()
-            rut_paciente_normalizado = receta.rut_paciente.replace('.', '').replace('-', '').upper()
-            if not rut_cliente_normalizado or rut_cliente_normalizado != rut_paciente_normalizado:
-                raise ValueError('El RUT del cliente debe coincidir con el paciente de la receta.')
-            cantidades_recetadas = {}
-            for medicamento in receta.medicamentos:
-                sku = str(medicamento.get('sku', '')).strip()
-                cantidades_recetadas[sku] = cantidades_recetadas.get(sku, 0) + int(
-                    medicamento.get('cantidad', 0)
-                )
+            paciente_valido, rut_paciente = Usuario.validar_rut(rut_cliente)
+            if not paciente_valido:
+                raise ValueError(f'RUT del paciente inválido: {rut_paciente}')
+            medico_valido, rut_medico = Usuario.validar_rut(rut_medico)
+            if not medico_valido:
+                raise ValueError(f'RUT del médico inválido: {rut_medico}')
+            if not nombre_cliente.strip() or not nombre_medico.strip():
+                raise ValueError('Ingresa el nombre del paciente y del médico que emitió la receta.')
+            if isinstance(fecha_emision_receta, str):
+                fecha_emision_receta = parse_date(fecha_emision_receta.strip())
+            if not fecha_emision_receta:
+                raise ValueError('Ingresa una fecha de emisión válida para la receta.')
+            if fecha_emision_receta > timezone.localdate():
+                raise ValueError('La fecha de emisión de la receta no puede ser futura.')
+            if medicamentos_retenidos:
+                for serie in (numero_serie_carnet_paciente, numero_serie_carnet_medico):
+                    if not serie.strip() or len(serie.strip()) > 20:
+                        raise ValueError('Ingresa los números de serie válidos de ambos carnets para la receta retenida.')
+
+            cantidades = {}
             for item in medicamentos_con_receta:
                 sku = item['sku']
-                cantidad = sum(
-                    int(linea.get('cantidad', 0)) for linea in medicamentos_con_receta
-                    if linea.get('sku') == sku
-                )
-                if sku not in cantidades_recetadas or cantidad > cantidades_recetadas[sku]:
-                    raise ValueError(f'La receta no autoriza la cantidad solicitada de {productos[sku].nombre_comercial}.')
+                cantidades[sku] = cantidades.get(sku, 0) + int(item.get('cantidad', 0))
+            receta = RecetaService.crear_receta(
+                folio=f'R-{uuid.uuid4().hex[:12].upper()}',
+                rut_paciente=rut_paciente,
+                nombre_paciente=nombre_cliente.strip(),
+                rut_medico=rut_medico,
+                nombre_medico=nombre_medico.strip(),
+                fecha_emision=fecha_emision_receta,
+                medicamentos=[
+                    {'sku': sku, 'cantidad': cantidad, 'instrucciones': 'Dispensación POS'}
+                    for sku, cantidad in cantidades.items()
+                ],
+                notas='Receta registrada automáticamente durante la dispensación en POS.',
+                datos_adicionales={'origen': 'POS', 'folio_venta': folio},
+            )
+            receta = RecetaService.aprobar_receta(
+                receta.pk, autorizado_por_qf, direccion_ip=direccion_ip, user_agent=user_agent
+            )
 
         if metodo_pago not in POS.MetodoPago.values:
             raise ValueError('Selecciona un medio de pago válido.')
@@ -185,7 +209,7 @@ class POSService:
             total=total,
             convenio_aplicado=ConvenioIsapre.objects.get(id=convenio_id).nombre if convenio_id else '',
             porcentaje_descuento_convenio=porcentaje_descuento,
-            requiere_receta_retenida=requiere_receta,
+            requiere_receta_retenida=bool(medicamentos_retenidos),
             requiere_unidosis=requiere_unidosis,
             items=items
         )
@@ -214,6 +238,34 @@ class POSService:
         # Guardar trazabilidad de lotes descontados en la venta
         venta.items = items
         venta.save(update_fields=['items'])
+
+        if receta:
+            receta = RecetaService.dispensar_receta(receta.pk)
+            venta.receta = receta
+            if medicamentos_retenidos:
+                receta_retenida = RecetaRetenidaISPService.registrar_receta_retenida(
+                    receta_id=receta.pk,
+                    numero_serie_carnet_paciente=numero_serie_carnet_paciente.strip(),
+                    numero_serie_carnet_medico=numero_serie_carnet_medico.strip(),
+                    folio_isp=f'ISP-{uuid.uuid4().hex[:12].upper()}',
+                    usuario_dispensador=autorizado_por_qf,
+                )
+                venta.receta_retenida = receta_retenida
+                venta.save(update_fields=['receta_retenida'])
+                LogAuditoria.registrar(
+                    autorizado_por_qf,
+                    LogAuditoria.TipoEvento.RECETA_RETENIDA,
+                    f'Dispensó la receta retenida {receta.folio} en la venta {venta.folio}.',
+                    {
+                        'venta_id': venta.pk,
+                        'folio_venta': venta.folio,
+                        'receta_id': receta.pk,
+                        'folio_receta': receta.folio,
+                        'folio_isp': receta_retenida.folio_isp,
+                    },
+                    direccion_ip,
+                    user_agent,
+                )
         
         # Generar comprobante (Boleta / Factura electrónica)
         tasa_iva = 0.19

@@ -83,6 +83,7 @@ class LogAuditoria(models.Model):
         LOGIN = 'LOGIN', _('Inicio de Sesión')
         LOGOUT = 'LOGOUT', _('Cierre de Sesión')
         VENTA = 'VENTA', _('Venta Registrada')
+        RECETA = 'RECETA', _('Gestión de Receta')
         RECETA_RETENIDA = 'RECETA_RETENIDA', _('Dispensación Receta Retenida')
         CAMBIO_INVENTARIO = 'CAMBIO_INVENTARIO', _('Cambio de Inventario')
         CAMBIO_USUARIO = 'CAMBIO_USUARIO', _('Modificación de Usuario')

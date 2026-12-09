@@ -46,7 +46,10 @@ class RecetaViewSet(viewsets.ModelViewSet):
     def aprobar(self, request, pk=None):
         """Aprueba una receta."""
         try:
-            receta = RecetaService.aprobar_receta(pk, request.user)
+            receta = RecetaService.aprobar_receta(
+                pk, request.user, request.META.get('REMOTE_ADDR'),
+                request.META.get('HTTP_USER_AGENT', ''),
+            )
             serializer = self.get_serializer(receta)
             return Response(serializer.data, status=status.HTTP_200_OK)
         except (ValueError, Receta.DoesNotExist) as e:

@@ -24,13 +24,9 @@ class RecetaForm(forms.ModelForm):
 
 
 class RecetaAprobarForm(forms.Form):
-    """Formulario para aprobar receta."""
+    """Datos de referencia de la receta; la aprobación se realiza con una sola acción."""
     folio = forms.CharField(max_length=50, disabled=True)
     nombre_paciente = forms.CharField(max_length=255, disabled=True)
-    confirmacion = forms.BooleanField(
-        required=True,
-        label='Confirmo la aprobación de esta receta'
-    )
 
 
 class RecetaRechazarForm(forms.Form):

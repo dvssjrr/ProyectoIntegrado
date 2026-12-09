@@ -60,6 +60,19 @@ def _mensaje_error(request, exc):
     messages.error(request, ' '.join(getattr(exc, 'messages', None) or [str(exc)]))
 
 
+def _datos_receta_pos(request):
+    return {
+        'autorizado_por_qf': request.user if request.user.rol == R.FARMACEUTICO else None,
+        'rut_medico': request.POST.get('rut_medico', ''),
+        'nombre_medico': request.POST.get('nombre_medico', ''),
+        'fecha_emision_receta': request.POST.get('fecha_emision_receta', ''),
+        'numero_serie_carnet_paciente': request.POST.get('numero_serie_carnet_paciente', ''),
+        'numero_serie_carnet_medico': request.POST.get('numero_serie_carnet_medico', ''),
+        'direccion_ip': request.META.get('REMOTE_ADDR'),
+        'user_agent': request.META.get('HTTP_USER_AGENT', ''),
+    }
+
+
 def _formulario(request, form, titulo, destino, subtitulo='', boton='Guardar'):
     return render(request, 'base/form.html', {
         'form': form, 'titulo': titulo, 'subtitulo': subtitulo, 'destino': destino, 'boton': boton})
@@ -263,7 +276,10 @@ def receta_accion(request, pk, accion):
         return HttpResponseForbidden('Acción desconocida.')
     try:
         if accion == 'aprobar':
-            RecetaService.aprobar_receta(pk, request.user)
+            RecetaService.aprobar_receta(
+                pk, request.user, request.META.get('REMOTE_ADDR'),
+                request.META.get('HTTP_USER_AGENT', ''),
+            )
         elif accion == 'rechazar':
             RecetaService.rechazar_receta(pk, request.POST.get('razon') or 'Rechazada por el químico farmacéutico')
         else:
@@ -402,9 +418,7 @@ def pos(request):
                         convenio_id=int(convenio_id) if convenio_id else None,
                         metodo_pago=request.POST.get('medio_pago', 'EFECTIVO'),
                         banco_tarjeta=request.POST.get('banco_tarjeta', ''),
-                        receta_folio=request.POST.get('receta_folio', ''),
-                        autorizado_por_qf=request.user if request.user.rol == R.FARMACEUTICO else None,
-                        confirmacion_qf=request.POST.get('confirmacion_qf') == 'on',
+                        **_datos_receta_pos(request),
                     )
                 messages.success(request, f'¡Venta {venta.folio} registrada exitosamente! Boleta emitida.')
                 return redirect('boleta', venta_id=venta.id)
@@ -422,9 +436,7 @@ def pos(request):
                         convenio_id=d['convenio'].pk if d['convenio'] else None,
                         metodo_pago=request.POST.get('medio_pago', 'EFECTIVO'),
                         banco_tarjeta=request.POST.get('banco_tarjeta', ''),
-                        receta_folio=request.POST.get('receta_folio', ''),
-                        autorizado_por_qf=request.user if request.user.rol == R.FARMACEUTICO else None,
-                        confirmacion_qf=request.POST.get('confirmacion_qf') == 'on')
+                        **_datos_receta_pos(request))
                 messages.success(request, f'Venta {venta.folio} registrada por ${venta.total}. Boleta emitida.')
                 return redirect('boleta', venta_id=venta.id)
             except ERRORES as exc:
