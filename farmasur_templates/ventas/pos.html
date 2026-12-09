@@ -303,17 +303,6 @@
                             <input class="form-control" type="date" name="fecha_emision_receta" id="fecha_emision_receta">
                         </div>
                     </div>
-                    <div id="seccion-receta-retenida" class="row g-2 mt-1 d-none">
-                        <div class="col-12"><small class="fw-semibold">Registro de receta retenida ISP</small></div>
-                        <div class="col-md-6">
-                            <label class="form-label small" for="numero_serie_carnet_paciente">Serie del carnet del paciente</label>
-                            <input class="form-control" name="numero_serie_carnet_paciente" id="numero_serie_carnet_paciente" maxlength="20" autocomplete="off">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small" for="numero_serie_carnet_medico">Serie del carnet del médico</label>
-                            <input class="form-control" name="numero_serie_carnet_medico" id="numero_serie_carnet_medico" maxlength="20" autocomplete="off">
-                        </div>
-                    </div>
                     {% if es_qf %}
                     <div class="form-text mt-2">La autorización queda registrada con tu usuario de Químico Farmacéutico.</div>
                     {% else %}
@@ -524,11 +513,9 @@
         const btnCobrar = document.getElementById('btn-cobrar');
         const inputHidden = document.getElementById('input_items_json');
         const seccionReceta = document.getElementById('seccion-receta');
-        const seccionRecetaRetenida = document.getElementById('seccion-receta-retenida');
         const requiereReceta = carrito.some(
             item => item.condicion === 'RECETA_SIMPLE' || item.condicion === 'RECETA_RETENIDA'
         );
-        const requiereRecetaRetenida = carrito.some(item => item.condicion === 'RECETA_RETENIDA');
 
         if (!tbody) return;
 
@@ -545,14 +532,11 @@
             btnCobrar.disabled = true;
             inputHidden.value = '[]';
             seccionReceta.classList.add('d-none');
-            seccionRecetaRetenida.classList.add('d-none');
             document.getElementById('rut_cliente').required = false;
             document.getElementById('nombre_cliente').required = false;
             document.getElementById('rut_medico').required = false;
             document.getElementById('nombre_medico').required = false;
             document.getElementById('fecha_emision_receta').required = false;
-            document.getElementById('numero_serie_carnet_paciente').required = false;
-            document.getElementById('numero_serie_carnet_medico').required = false;
             recalcularTotales();
             return;
         }
@@ -560,14 +544,11 @@
         btnCobrar.disabled = false;
         inputHidden.value = JSON.stringify(carrito);
         seccionReceta.classList.toggle('d-none', !requiereReceta);
-        seccionRecetaRetenida.classList.toggle('d-none', !requiereRecetaRetenida);
         document.getElementById('rut_cliente').required = requiereReceta;
         document.getElementById('nombre_cliente').required = requiereReceta;
         document.getElementById('rut_medico').required = requiereReceta;
         document.getElementById('nombre_medico').required = requiereReceta;
         document.getElementById('fecha_emision_receta').required = requiereReceta;
-        document.getElementById('numero_serie_carnet_paciente').required = requiereRecetaRetenida;
-        document.getElementById('numero_serie_carnet_medico').required = requiereRecetaRetenida;
 
         let html = '';
         carrito.forEach((item, idx) => {

@@ -66,8 +66,6 @@ def _datos_receta_pos(request):
         'rut_medico': request.POST.get('rut_medico', ''),
         'nombre_medico': request.POST.get('nombre_medico', ''),
         'fecha_emision_receta': request.POST.get('fecha_emision_receta', ''),
-        'numero_serie_carnet_paciente': request.POST.get('numero_serie_carnet_paciente', ''),
-        'numero_serie_carnet_medico': request.POST.get('numero_serie_carnet_medico', ''),
         'direccion_ip': request.META.get('REMOTE_ADDR'),
         'user_agent': request.META.get('HTTP_USER_AGENT', ''),
     }

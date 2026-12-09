@@ -363,15 +363,14 @@ class WebTests(TestCase):
             rut_cliente=qf.rut, nombre_cliente=qf.nombre_completo,
             rut_medico='11111111-1', nombre_medico='Médico de prueba',
             fecha_emision_receta=timezone.localdate(),
-            numero_serie_carnet_paciente='PAC-123', numero_serie_carnet_medico='MED-456',
             autorizado_por_qf=qf,
         )
         venta.refresh_from_db()
         registro = venta.receta_retenida
         self.assertTrue(venta.requiere_receta_retenida)
         self.assertTrue(registro.folio_isp.startswith('ISP-'))
-        self.assertEqual(registro.numero_serie_carnet_paciente, 'PAC-123')
-        self.assertEqual(registro.numero_serie_carnet_medico, 'MED-456')
+        self.assertEqual(registro.numero_serie_carnet_paciente, 'No informado')
+        self.assertEqual(registro.numero_serie_carnet_medico, 'No informado')
         self.assertTrue(RecetaRetenidaISPService.validar_integridad(registro.pk))
         self.assertTrue(
             LogAuditoria.objects.filter(
@@ -387,7 +386,6 @@ class WebTests(TestCase):
             rut_cliente=qf.rut, nombre_cliente=qf.nombre_completo,
             rut_medico='11111111-1', nombre_medico='Médico de prueba',
             fecha_emision_receta=timezone.localdate(),
-            numero_serie_carnet_paciente='PAC-123', numero_serie_carnet_medico='MED-456',
             autorizado_por_qf=qf,
         )
         self.assertEqual(segunda_venta.receta_retenida.hash_anterior, hash_original)
@@ -401,6 +399,9 @@ class WebTests(TestCase):
         self.assertContains(respuesta, f'Operario: {self.usuarios[Usuario.Rol.FARMACEUTICO].nombre_completo}')
         self.assertNotContains(respuesta, '{{ request.user.username }}')
         self.assertNotContains(respuesta, 'name="receta_folio"')
+        self.assertNotContains(respuesta, 'Registro de receta retenida ISP')
+        self.assertNotContains(respuesta, 'name="numero_serie_carnet_paciente"')
+        self.assertNotContains(respuesta, 'name="numero_serie_carnet_medico"')
 
     def test_api_pos_acepta_datos_de_receta_y_dispensacion_automatica(self):
         qf = self.usuarios[Usuario.Rol.FARMACEUTICO]
@@ -425,15 +426,13 @@ class WebTests(TestCase):
             'rut_medico': '11111111-1',
             'nombre_medico': 'Médico de prueba',
             'fecha_emision_receta': timezone.localdate().isoformat(),
-            'numero_serie_carnet_paciente': 'API-PAC-123',
-            'numero_serie_carnet_medico': 'API-MED-456',
         }, format='json')
 
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         venta = POS.objects.get(folio='VENTA-API-RECETA')
         self.assertEqual(venta.receta.estado, Receta.Estado.DISPENSADA)
         self.assertTrue(venta.requiere_receta_retenida)
-        self.assertEqual(venta.receta_retenida.numero_serie_carnet_paciente, 'API-PAC-123')
+        self.assertEqual(venta.receta_retenida.numero_serie_carnet_paciente, 'No informado')
 
     def test_buscar_producto_para_lector_usa_codigo_exacto(self):
         self.entrar(Usuario.Rol.TECNICO)

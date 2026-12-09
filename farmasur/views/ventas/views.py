@@ -126,8 +126,6 @@ class POSViewSet(viewsets.ModelViewSet):
                 rut_medico=datos.get('rut_medico', ''),
                 nombre_medico=datos.get('nombre_medico', ''),
                 fecha_emision_receta=datos.get('fecha_emision_receta'),
-                numero_serie_carnet_paciente=datos.get('numero_serie_carnet_paciente', ''),
-                numero_serie_carnet_medico=datos.get('numero_serie_carnet_medico', ''),
                 direccion_ip=request.META.get('REMOTE_ADDR'),
                 user_agent=request.META.get('HTTP_USER_AGENT', ''),
             )

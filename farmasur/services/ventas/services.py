@@ -90,7 +90,6 @@ class POSService:
                     requiere_unidosis=False,
                     metodo_pago='EFECTIVO', banco_tarjeta='', autorizado_por_qf=None,
                     rut_medico='', nombre_medico='', fecha_emision_receta=None,
-                    numero_serie_carnet_paciente='', numero_serie_carnet_medico='',
                     direccion_ip=None, user_agent=''):
         """Crea una nueva venta POS con actualización de lotes."""
         
@@ -131,10 +130,6 @@ class POSService:
                 raise ValueError('Ingresa una fecha de emisión válida para la receta.')
             if fecha_emision_receta > timezone.localdate():
                 raise ValueError('La fecha de emisión de la receta no puede ser futura.')
-            if medicamentos_retenidos:
-                for serie in (numero_serie_carnet_paciente, numero_serie_carnet_medico):
-                    if not serie.strip() or len(serie.strip()) > 20:
-                        raise ValueError('Ingresa los números de serie válidos de ambos carnets para la receta retenida.')
 
             cantidades = {}
             for item in medicamentos_con_receta:
@@ -243,10 +238,11 @@ class POSService:
             receta = RecetaService.dispensar_receta(receta.pk)
             venta.receta = receta
             if medicamentos_retenidos:
+                serie_carnet_no_informada = 'No informado'
                 receta_retenida = RecetaRetenidaISPService.registrar_receta_retenida(
                     receta_id=receta.pk,
-                    numero_serie_carnet_paciente=numero_serie_carnet_paciente.strip(),
-                    numero_serie_carnet_medico=numero_serie_carnet_medico.strip(),
+                    numero_serie_carnet_paciente=serie_carnet_no_informada,
+                    numero_serie_carnet_medico=serie_carnet_no_informada,
                     folio_isp=f'ISP-{uuid.uuid4().hex[:12].upper()}',
                     usuario_dispensador=autorizado_por_qf,
                 )
