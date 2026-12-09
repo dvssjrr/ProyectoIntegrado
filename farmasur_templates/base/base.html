@@ -69,7 +69,6 @@
     {% endif %}
     {% if acceso.config %}
     <a class="item {% if actual == 'configuracion' %}activo{% endif %}" href="{% url 'configuracion' %}">Configuración</a>
-    <a class="item" href="{% url 'admin:index' %}">Administración Django</a>
     {% endif %}
     <div class="usuario">
         <span class="avatar">{{ user.nombre_completo|slice:":1"|default:user.username|slice:":1"|upper }}</span>
