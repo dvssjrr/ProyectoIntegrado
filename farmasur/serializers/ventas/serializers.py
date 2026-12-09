@@ -57,6 +57,9 @@ class POSDetailSerializer(serializers.ModelSerializer):
     rut_medico = serializers.CharField(max_length=12, required=False, write_only=True)
     nombre_medico = serializers.CharField(max_length=255, required=False, write_only=True)
     fecha_emision_receta = serializers.DateField(required=False, write_only=True)
+    metodo_pago = serializers.ChoiceField(choices=POS.MetodoPago.choices, required=False, write_only=True)
+    banco_tarjeta = serializers.CharField(max_length=50, required=False, write_only=True)
+    receta_aprobada_id = serializers.IntegerField(min_value=1, required=False, write_only=True)
     
     class Meta:
         model = POS
@@ -68,6 +71,7 @@ class POSDetailSerializer(serializers.ModelSerializer):
             'requiere_receta_retenida', 'receta_retenida',
             'requiere_unidosis', 'items', 'notas', 'comprobante_impreso',
             'rut_medico', 'nombre_medico', 'fecha_emision_receta',
+            'metodo_pago', 'banco_tarjeta', 'receta_aprobada_id',
         ]
         read_only_fields = [
             'fecha_venta', 'subtotal', 'descuento_total', 'total',

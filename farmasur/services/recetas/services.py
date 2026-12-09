@@ -45,12 +45,24 @@ class RecetaService:
         receta.estado = Receta.Estado.APROBADA
         receta.fecha_aprobacion = timezone.now()
         receta.aprobado_por = usuario_farmaceutico
+        datos_adicionales = dict(receta.datos_adicionales)
+        pos_datos = datos_adicionales.get('pos')
+        if pos_datos:
+            pos_datos = dict(pos_datos)
+            pos_datos['estado'] = 'APROBADA'
+            datos_adicionales['pos'] = pos_datos
+            receta.datos_adicionales = datos_adicionales
         receta.save()
         LogAuditoria.registrar(
             usuario_farmaceutico,
             LogAuditoria.TipoEvento.RECETA,
             f'Aprobó la receta {receta.folio}.',
-            {'receta_id': receta.pk, 'folio': receta.folio, 'estado': receta.estado},
+            {
+                'receta_id': receta.pk,
+                'folio': receta.folio,
+                'estado': receta.estado,
+                'pos_folio': pos_datos.get('folio_venta') if pos_datos else None,
+            },
             direccion_ip,
             user_agent,
         )
@@ -64,6 +76,13 @@ class RecetaService:
         receta = Receta.objects.get(id=receta_id)
         receta.estado = Receta.Estado.RECHAZADA
         receta.razon_rechazo = razon_rechazo
+        datos_adicionales = dict(receta.datos_adicionales)
+        pos_datos = datos_adicionales.get('pos')
+        if pos_datos:
+            pos_datos = dict(pos_datos)
+            pos_datos['estado'] = 'RECHAZADA'
+            datos_adicionales['pos'] = pos_datos
+            receta.datos_adicionales = datos_adicionales
         receta.save()
         
         return receta

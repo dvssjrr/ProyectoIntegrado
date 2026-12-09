@@ -72,6 +72,45 @@
     {% endif %}
 </div>
 
+{% if solicitudes_pos %}
+<div class="tarjeta mb-3">
+    <h2 class="h6 fw-bold mb-3">Compras con receta retenida</h2>
+    <div class="d-grid gap-2">
+        {% for receta in solicitudes_pos %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 border rounded">
+            <div>
+                <strong>{{ receta.nombre_paciente }}</strong>
+                <span class="text-muted">· Compra {{ receta.solicitud_pos.folio_venta }}</span>
+                <div class="small text-muted">
+                    {% for medicamento in receta.medicamentos %}
+                    {{ medicamento.sku }} × {{ medicamento.cantidad }}{% if not forloop.last %}, {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                {% if receta.solicitud_pos.estado == 'PENDIENTE_APROBACION' %}
+                <span class="badge text-bg-warning">Esperando aprobación del QF</span>
+                {% elif receta.solicitud_pos.estado == 'APROBADA' %}
+                    {% if caja %}
+                    <form method="post" action="{% url 'pos' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="accion" value="completar_aprobacion">
+                        <input type="hidden" name="receta_id" value="{{ receta.pk }}">
+                        <button class="btn btn-sm btn-success" type="submit">Cobrar compra aprobada</button>
+                    </form>
+                    {% else %}
+                    <span class="badge text-bg-success">Aprobada · abre una caja para cobrar</span>
+                    {% endif %}
+                {% elif receta.solicitud_pos.estado == 'RECHAZADA' %}
+                <span class="badge text-bg-danger">Rechazada: {{ receta.razon_rechazo }}</span>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 {% if not caja %}
 <div class="alert alert-warning d-flex align-items-center justify-content-between">
     <div>
@@ -288,7 +327,7 @@
 
                 <div id="seccion-receta" class="border rounded p-3 mb-3 d-none">
                     <h3 class="h6 fw-bold">Datos de la receta</h3>
-                    <p class="small text-muted mb-2">El folio se generará automáticamente. Al confirmar la venta, el sistema registrará y dispensará la receta con autorización del Químico Farmacéutico.</p>
+                    <p class="small text-muted mb-2">Para productos retenidos, solicita la aprobación del QF. El cobro se habilita cuando autorice la compra en Libro ISP.</p>
                     <div class="row g-2">
                         <div class="col-md-6">
                             <label class="form-label small" for="rut_medico">RUT del médico</label>
@@ -304,15 +343,18 @@
                         </div>
                     </div>
                     {% if es_qf %}
-                    <div class="form-text mt-2">La autorización queda registrada con tu usuario de Químico Farmacéutico.</div>
+                    <div class="form-text mt-2">Tu aprobación quedará registrada con tu usuario de Químico Farmacéutico.</div>
                     {% else %}
-                    <div class="alert alert-warning py-2 mb-0 mt-2 small">Debe iniciar sesión un Químico Farmacéutico para autorizar esta venta.</div>
+                    <div class="form-text mt-2">La compra retenida quedará pendiente hasta que un Químico Farmacéutico la apruebe.</div>
                     {% endif %}
                 </div>
 
                 <!-- BOTÓN PARA EMITIR BOLETA -->
-                <button type="submit" class="btn btn-rojo w-100 py-3 fs-5 fw-bold shadow-sm" id="btn-cobrar" disabled>
+                <button type="submit" name="accion" value="cobrar" class="btn btn-rojo w-100 py-3 fs-5 fw-bold shadow-sm" id="btn-cobrar" disabled>
                     ✓ Pagar y Emitir Boleta
+                </button>
+                <button type="submit" name="accion" value="solicitar_aprobacion" class="btn btn-warning w-100 py-3 fs-5 fw-bold shadow-sm d-none" id="btn-solicitar-aprobacion" disabled>
+                    Solicitar aprobación del QF
                 </button>
             </div>
         </form>
@@ -511,11 +553,13 @@
     function renderizarCarrito() {
         const tbody = document.getElementById('cart-body');
         const btnCobrar = document.getElementById('btn-cobrar');
+        const btnSolicitarAprobacion = document.getElementById('btn-solicitar-aprobacion');
         const inputHidden = document.getElementById('input_items_json');
         const seccionReceta = document.getElementById('seccion-receta');
         const requiereReceta = carrito.some(
             item => item.condicion === 'RECETA_SIMPLE' || item.condicion === 'RECETA_RETENIDA'
         );
+        const requiereRetenida = carrito.some(item => item.condicion === 'RECETA_RETENIDA');
 
         if (!tbody) return;
 
@@ -529,7 +573,10 @@
                 </td>
             </tr>
         `;
+        btnCobrar.classList.remove('d-none');
+        btnSolicitarAprobacion.classList.add('d-none');
             btnCobrar.disabled = true;
+            btnSolicitarAprobacion.disabled = true;
             inputHidden.value = '[]';
             seccionReceta.classList.add('d-none');
             document.getElementById('rut_cliente').required = false;
@@ -541,7 +588,10 @@
             return;
         }
 
-        btnCobrar.disabled = false;
+        btnCobrar.classList.toggle('d-none', requiereRetenida);
+        btnSolicitarAprobacion.classList.toggle('d-none', !requiereRetenida);
+        btnCobrar.disabled = requiereRetenida;
+        btnSolicitarAprobacion.disabled = !requiereRetenida;
         inputHidden.value = JSON.stringify(carrito);
         seccionReceta.classList.toggle('d-none', !requiereReceta);
         document.getElementById('rut_cliente').required = requiereReceta;

@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from farmasur.views.filters import DjangoFilterBackend
 from rest_framework import filters as drf_filters
 
-from farmasur.models import CajaDiaria, POS, ConvenioIsapre, Comprobante, Usuario
+from farmasur.models import CajaDiaria, POS, ConvenioIsapre, Comprobante, Producto, Usuario
 from farmasur.serializers.ventas.serializers import (
     CajaDiariaListSerializer,
     CajaDiariaDetailSerializer,
@@ -111,12 +111,46 @@ class POSViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         datos = serializer.validated_data
+        items = datos.get('items', [])
+        productos_retenidos = Producto.objects.filter(
+            sku_codigo_barra__in=[item.get('sku') for item in items],
+            condicion_venta=Producto.CondicionVenta.RECETA_RETENIDA,
+            activo=True,
+        )
+        receta_aprobada_id = datos.get('receta_aprobada_id')
+        if productos_retenidos.exists() and not receta_aprobada_id:
+            try:
+                receta = POSService.solicitar_aprobacion(
+                    caja=datos['caja'],
+                    operario=request.user,
+                    items=items,
+                    rut_cliente=datos.get('rut_cliente', ''),
+                    nombre_cliente=datos.get('nombre_cliente', ''),
+                    rut_medico=datos.get('rut_medico', ''),
+                    nombre_medico=datos.get('nombre_medico', ''),
+                    fecha_emision_receta=datos.get('fecha_emision_receta'),
+                    tipo_comprobante=datos.get('tipo_comprobante', POS.TipoComprobante.BOLETA),
+                    convenio_id=request.data.get('convenio_id'),
+                    metodo_pago=datos.get('metodo_pago', POS.MetodoPago.EFECTIVO),
+                    banco_tarjeta=datos.get('banco_tarjeta', ''),
+                    direccion_ip=request.META.get('REMOTE_ADDR'),
+                    user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                )
+            except (ValueError, ObjectDoesNotExist) as e:
+                return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            solicitud = receta.datos_adicionales['pos']
+            return Response({
+                'receta_id': receta.pk,
+                'receta_folio': receta.folio,
+                'folio_venta': solicitud['folio_venta'],
+                'estado': solicitud['estado'],
+            }, status=status.HTTP_202_ACCEPTED)
         try:
             venta = POSService.crear_venta(
                 caja=datos['caja'],
                 folio=datos.get('folio') or f"V-{uuid.uuid4().hex[:12].upper()}",
                 operario=request.user,
-                items=datos.get('items', []),
+                items=items,
                 tipo_comprobante=datos.get('tipo_comprobante', POS.TipoComprobante.BOLETA),
                 rut_cliente=datos.get('rut_cliente', ''),
                 nombre_cliente=datos.get('nombre_cliente', ''),
@@ -126,6 +160,9 @@ class POSViewSet(viewsets.ModelViewSet):
                 rut_medico=datos.get('rut_medico', ''),
                 nombre_medico=datos.get('nombre_medico', ''),
                 fecha_emision_receta=datos.get('fecha_emision_receta'),
+                metodo_pago=datos.get('metodo_pago', POS.MetodoPago.EFECTIVO),
+                banco_tarjeta=datos.get('banco_tarjeta', ''),
+                receta_aprobada_id=receta_aprobada_id,
                 direccion_ip=request.META.get('REMOTE_ADDR'),
                 user_agent=request.META.get('HTTP_USER_AGENT', ''),
             )

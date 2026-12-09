@@ -239,8 +239,21 @@ def libro(request):
     lista = Receta.objects.order_by('-fecha_registro')
     if estado:
         lista = lista.filter(estado=estado)
+    pagina = Paginator(lista, 12).get_page(request.GET.get('page'))
+    vendedor_ids = {
+        receta.datos_adicionales.get('pos', {}).get('operario_id')
+        for receta in pagina
+        if receta.datos_adicionales.get('pos', {}).get('operario_id')
+    }
+    vendedores = {
+        usuario.pk: usuario
+        for usuario in Usuario.objects.filter(pk__in=vendedor_ids)
+    }
+    for receta in pagina:
+        pos_datos = receta.datos_adicionales.get('pos', {})
+        receta.vendedor_pos = vendedores.get(pos_datos.get('operario_id'))
     return render(request, 'recetas/libro.html', {
-        'pagina': Paginator(lista, 12).get_page(request.GET.get('page')),
+        'pagina': pagina,
         'estado': estado, 'estados': Receta.Estado.choices,
         'retenidas': RecetaRetenidaISP.objects.select_related('receta').order_by('-fecha_dispensacion')[:10],
         'unidosis': UnidosisAsistencial.objects.order_by('-fecha_solicitud')[:10],
@@ -374,6 +387,40 @@ def pos(request):
     caja_abierta = CajaDiaria.objects.filter(estado=CajaDiaria.Estado.ABIERTA).order_by('-hora_apertura').first()
     form = VentaForm(request.POST or None)
 
+    if request.method == 'POST' and request.POST.get('accion') == 'completar_aprobacion':
+        try:
+            receta = Receta.objects.select_related('aprobado_por').get(
+                pk=request.POST.get('receta_id'),
+                estado=Receta.Estado.APROBADA,
+            )
+            pos_datos = receta.datos_adicionales.get('pos', {})
+            if (
+                receta.datos_adicionales.get('origen') != 'POS'
+                or pos_datos.get('operario_id') != request.user.pk
+            ):
+                raise ValueError('Esta aprobación no corresponde a una compra tuya.')
+            caja_venta = CajaDiaria.objects.get(pk=pos_datos.get('caja_id'))
+            venta = POSService.crear_venta(
+                caja=caja_venta,
+                folio=pos_datos.get('folio_venta'),
+                operario=request.user,
+                items=pos_datos.get('items', []),
+                tipo_comprobante=pos_datos.get('tipo_comprobante', 'BOLETA'),
+                rut_cliente=pos_datos.get('rut_cliente', ''),
+                nombre_cliente=pos_datos.get('nombre_cliente', ''),
+                convenio_id=pos_datos.get('convenio_id'),
+                metodo_pago=pos_datos.get('metodo_pago', 'EFECTIVO'),
+                banco_tarjeta=pos_datos.get('banco_tarjeta', ''),
+                receta_aprobada_id=receta.pk,
+                direccion_ip=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            )
+            messages.success(request, f'Compra aprobada y registrada. Venta {venta.folio}.')
+            return redirect('boleta', venta_id=venta.pk)
+        except (ValueError, ValidationError, Receta.DoesNotExist, CajaDiaria.DoesNotExist) as exc:
+            _mensaje_error(request, exc)
+            return redirect('pos')
+
     if request.method == 'POST' and caja_abierta:
         # Modo escaneo con lector / cámara (items_json)
         items_json_raw = request.POST.get('items_json')
@@ -407,6 +454,30 @@ def pos(request):
                 tipo_comprobante = request.POST.get('tipo_comprobante', 'BOLETA')
                 rut_cliente = request.POST.get('rut_cliente', '').strip()
                 nombre_cliente = request.POST.get('nombre_cliente', '').strip()
+
+                if request.POST.get('accion') == 'solicitar_aprobacion':
+                    receta = POSService.solicitar_aprobacion(
+                        caja=caja_abierta,
+                        operario=request.user,
+                        items=items,
+                        rut_cliente=rut_cliente,
+                        nombre_cliente=nombre_cliente,
+                        rut_medico=request.POST.get('rut_medico', ''),
+                        nombre_medico=request.POST.get('nombre_medico', ''),
+                        fecha_emision_receta=request.POST.get('fecha_emision_receta', ''),
+                        tipo_comprobante=tipo_comprobante,
+                        convenio_id=int(convenio_id) if convenio_id else None,
+                        metodo_pago=request.POST.get('medio_pago', 'EFECTIVO'),
+                        banco_tarjeta=request.POST.get('banco_tarjeta', ''),
+                        direccion_ip=request.META.get('REMOTE_ADDR'),
+                        user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                    )
+                    messages.success(
+                        request,
+                        f'Solicitud {receta.folio} enviada al Químico Farmacéutico. '
+                        'La compra se cobrará después de su aprobación.',
+                    )
+                    return redirect('pos')
 
                 with transaction.atomic():
                     venta = POSService.crear_venta(
@@ -444,6 +515,20 @@ def pos(request):
     ventas = POS.objects.filter(fecha_venta__date=hoy).select_related('comprobante').order_by('-fecha_venta')
     convenios = ConvenioIsapre.objects.filter(activo=True).order_by('nombre')
     productos_rapidos = Producto.objects.filter(activo=True).order_by('nombre_comercial')[:10]
+    solicitudes_pos = []
+    for receta_solicitud in Receta.objects.filter(
+        datos_adicionales__origen='POS',
+        datos_adicionales__pos__operario_id=request.user.pk,
+        estado__in=[Receta.Estado.PENDIENTE, Receta.Estado.APROBADA, Receta.Estado.RECHAZADA],
+    ).order_by('-fecha_registro'):
+        pos_datos = receta_solicitud.datos_adicionales.get('pos', {})
+        if (
+            receta_solicitud.datos_adicionales.get('origen') == 'POS'
+            and pos_datos.get('operario_id') == request.user.pk
+            and pos_datos.get('estado') in ('PENDIENTE_APROBACION', 'APROBADA', 'RECHAZADA')
+        ):
+            receta_solicitud.solicitud_pos = pos_datos
+            solicitudes_pos.append(receta_solicitud)
 
     return render(request, 'ventas/pos.html', {
         'form': form,
@@ -453,6 +538,7 @@ def pos(request):
         'convenios': convenios,
         'productos_rapidos': productos_rapidos,
         'es_qf': request.user.rol == R.FARMACEUTICO,
+        'solicitudes_pos': solicitudes_pos,
     })
 
 

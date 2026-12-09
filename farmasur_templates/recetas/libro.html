@@ -32,7 +32,13 @@
         <thead><tr><th>Folio</th><th>Paciente</th><th>Médico</th><th>Emisión</th><th>Estado</th><th></th></tr></thead>
         <tbody>
         {% for r in pagina %}
-        <tr><td>{{ r.folio }}</td><td>{{ r.nombre_paciente }}<br><small class="text-muted">{{ r.rut_paciente }}</small></td>
+        <tr><td>{{ r.folio }}</td><td>{{ r.nombre_paciente }}<br><small class="text-muted">{{ r.rut_paciente }}</small>
+            {% if r.datos_adicionales.pos %}
+            <br><small class="text-primary">Compra POS · {{ r.datos_adicionales.pos.folio_venta }}</small>
+            {% if r.vendedor_pos %}<br><small class="text-muted">Vendedor: {{ r.vendedor_pos.nombre_completo }}</small>{% endif %}
+            <br><small class="text-muted">{% for item in r.datos_adicionales.pos.items %}{{ item.nombre }} × {{ item.cantidad }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+            {% endif %}
+        </td>
             <td>{{ r.nombre_medico }}</td><td>{{ r.fecha_emision|date:"d/m/Y" }}</td>
             <td><span class="badge text-bg-{% if r.estado == 'PENDIENTE' %}warning{% elif r.estado == 'RECHAZADA' or r.estado == 'VENCIDA' %}danger{% else %}success{% endif %}">{{ r.get_estado_display }}</span></td>
             <td class="text-end">
@@ -41,7 +47,11 @@
                 <form method="post" action="{% url 'receta_accion' r.pk 'aprobar' %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success" aria-label="Aprobar receta {{ r.folio }}">Aprobar</button></form>
                 <form method="post" action="{% url 'receta_accion' r.pk 'rechazar' %}" class="d-inline" onsubmit="return rechazo(this)">{% csrf_token %}<input type="hidden" name="razon"><button class="btn btn-sm btn-outline-danger">Rechazar</button></form>
                 {% elif r.estado == 'APROBADA' %}
-                <form method="post" action="{% url 'receta_accion' r.pk 'dispensar' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-rojo">Dispensar</button></form>
+                    {% if r.datos_adicionales.pos %}
+                    <small class="text-muted">Esperando que el vendedor cobre la compra.</small>
+                    {% else %}
+                    <form method="post" action="{% url 'receta_accion' r.pk 'dispensar' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-rojo">Dispensar</button></form>
+                    {% endif %}
                 {% endif %}
             {% endif %}
             </td></tr>
